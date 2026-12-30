@@ -48,11 +48,13 @@ def test_model_scales_and_gradients(shape, scale, expected):
     assert all(p.grad.isfinite().all() for p in model.parameters())
 
 
-def test_model_preserves_published_state_dict_namespaces():
-    """Keep compatibility with the official MetaSR_RDN archive."""
+def test_model_exports_mean_shift_and_network_parameters():
+    """Expose the learned color shifts and MetaSR_RDN state namespaces."""
     model = MetaSRRDN(channels=8, growth_channels=4, num_rdb=1, num_rb=1)
     keys = model.state_dict()
     for name in (
+        "sub_mean.weight",
+        "add_mean.bias",
         "conv1.weight",
         "conv2.bias",
         "trunk.0.rdb.0.rb.0.weight",
@@ -62,6 +64,17 @@ def test_model_preserves_published_state_dict_namespaces():
         "pos_to_weight.pos_to_weight.2.bias",
     ):
         assert name in keys
+
+
+def test_model_initializes_official_mean_shift_layers():
+    """Start color normalization from the paper's fixed RGB mean shift."""
+    model = MetaSRRDN()
+    identity = torch.eye(3).view(3, 3, 1, 1)
+    bias = torch.tensor([0.4488, 0.4371, 0.4040]) * 255.0
+    torch.testing.assert_close(model.sub_mean.weight, identity, rtol=0, atol=0)
+    torch.testing.assert_close(model.add_mean.weight, identity, rtol=0, atol=0)
+    torch.testing.assert_close(model.sub_mean.bias, -bias, rtol=0, atol=0)
+    torch.testing.assert_close(model.add_mean.bias, bias, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("height,width,scale", [(6, 8, 1.5), (7, 9, 2.5), (8, 10, 4.0), (5, 6, 1.1)])

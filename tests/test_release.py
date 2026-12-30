@@ -39,13 +39,13 @@ def test_official_weights_match_reference():
     path = download_weights("metasr-rdn")
     assert torch.load(path, map_location="cpu", weights_only=True)["kind"] == "metasr.model.v1"
     model = load_model(path, torch.device("cpu"))
-    assert len(model.state_dict()) == 300
+    assert len(model.state_dict()) == 304
     torch.manual_seed(123)
     expected = {
-        (6, 8, 1.5): (171.18020629882812, 0.5283339619636536),
-        (7, 9, 2.5): (546.296630859375, 0.4868953824043274),
-        (8, 10, 4.0): (2018.0526123046875, 0.5255345106124878),
-        (5, 6, 1.1): (44.67098617553711, 0.49634429812431335),
+        (6, 8, 1.5): (166.20013427734375, 0.5129633545875549),
+        (7, 9, 2.5): (543.3505859375, 0.4842696785926819),
+        (8, 10, 4.0): (1956.6278076171875, 0.509538471698761),
+        (5, 6, 1.1): (44.567710876464844, 0.49519678950309753),
     }
     for (height, width, scale), (total, mean) in expected.items():
         x = torch.rand(1, 3, height, width)

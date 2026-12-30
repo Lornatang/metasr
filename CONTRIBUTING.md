@@ -94,13 +94,14 @@ Declare dependencies in `pyproject.toml`. Add behavioral tests alongside changes
 ## Model releases
 
 The [release workflow](.github/workflows/release-tests.yml) runs on manual dispatch, a published release
-and the first day of each month at 04:17 UTC. It verifies that [Release v1.0.0](https://github.com/Lornatang/metasr/releases/tag/v1.0.0)
+and the first day of each month at 04:17 UTC. It verifies that [Release v1.0.1](https://github.com/Lornatang/metasr/releases/tag/v1.0.1)
 ships the same `SHA256SUMS` as the Python package, then checks reference tensor outputs and the bundled comic example.
 
 For a local run, enable `METASR_RELEASE_TESTS=1` and execute `python -m pytest -q tests/test_release.py`.
 `metasr download metasr-rdn` downloads `metasr-rdn.pt` from the versioned GitHub Release, stores it under
 `results/pretrained_models/`, and checks [`metasr/SHA256SUMS`](metasr/SHA256SUMS).
-The released checkpoint uses the standalone training-export format and preserves the upstream
-MetaSR_RDN parameters. Never edit the released model in place; update the tag URL, checksum and
-reference outputs together when publishing a new release.
+The released checkpoint uses the standalone training-export format and converts the official
+author's MetaSR_RDN `model_1000.pt` parameters without changing inference outputs. Never edit the
+released model in place; update the tag URL, checksum and reference outputs together when publishing
+a new release.
 Keep experiment checkpoints, datasets and local model files out of Git.

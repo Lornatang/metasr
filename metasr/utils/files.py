@@ -22,7 +22,7 @@ from urllib.request import urlopen
 from metasr.config import PRETRAINED_DIR
 
 MODEL_NAME = "metasr-rdn"
-RELEASE_URL = "https://github.com/Lornatang/metasr/releases/download/v1.0.0"
+RELEASE_URL = "https://github.com/Lornatang/metasr/releases/download/v1.0.1"
 SHA256, FILENAME = files("metasr").joinpath("SHA256SUMS").read_text(encoding="utf-8").split()
 WEIGHTS = PRETRAINED_DIR / FILENAME
 

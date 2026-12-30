@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- Download `metasr-rdn.pt` from [MetaSR model release v1.0.0](https://github.com/Lornatang/metasr/releases/tag/v1.0.0).
-- Convert the upstream MetaSR_RDN-DIV2K parameters into the standalone `metasr.model.v1` training-export format for the release.
+- Download `metasr-rdn.pt` from [MetaSR model release v1.0.1](https://github.com/Lornatang/metasr/releases/tag/v1.0.1).
+- Use the official author's MetaSR_RDN `model_1000.pt` weights, including their learned color-shift layers, and convert them into the standalone `metasr.model.v1` training-export format.
+- Add `sub_mean` and `add_mean` affine layers to `MetaSRRDN` so official weights reproduce the author's inference outputs.
 - Require Python 3.13.x and PyTorch 2.16.0 or later.
 - Replace flat root scripts with the installable `metasr` package, YAML recipes, Python API and CLI.
-- Implement MetaSRRDN as the network class and preserve the published state-dict namespaces.
+- Implement MetaSRRDN as the network class with standalone `metasr.model.v1` exports.
 - Verify the original MetaSR_RDN archive against a pinned SHA-256 manifest before deserialization.
 - Add vectorized Meta-Upscale coordinate generation with exact output scaling semantics.
 - Read pinned DIV2K training originals and full-image benchmarks from Hugging Face Parquet snapshots.

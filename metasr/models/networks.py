@@ -222,6 +222,18 @@ class MetaSRRDN(nn.Module):
         )
         self.out_channels = out_channels
         self.num_rdb = num_rdb
+        self.sub_mean = nn.Conv2d(in_channels, in_channels, 1)
+        self.add_mean = nn.Conv2d(out_channels, out_channels, 1)
+        assert self.sub_mean.bias is not None and self.add_mean.bias is not None
+        with torch.no_grad():
+            self.sub_mean.weight.copy_(torch.eye(in_channels).view(in_channels, in_channels, 1, 1))
+            self.add_mean.weight.copy_(torch.eye(out_channels).view(out_channels, out_channels, 1, 1))
+            self.sub_mean.bias.zero_()
+            self.add_mean.bias.zero_()
+            if in_channels == out_channels == 3:
+                bias = torch.tensor([0.4488, 0.4371, 0.4040]) * 255.0
+                self.sub_mean.bias.copy_(-bias)
+                self.add_mean.bias.copy_(bias)
         self.conv1 = nn.Conv2d(in_channels, channels, (3, 3), (1, 1), (1, 1))
         self.conv2 = nn.Conv2d(channels, channels, (3, 3), (1, 1), (1, 1))
         self.trunk = nn.Sequential(*(_ResidualDenseBlock(channels, growth_channels, num_rb) for _ in range(num_rdb)))
@@ -269,7 +281,7 @@ class MetaSRRDN(nn.Module):
         grid = math.ceil(scale)
         pos_matrix, mask = weight_prediction_matrix(height, width, scale, device=x.device)
 
-        out1 = self.conv1(x)
+        out1 = self.conv1(self.sub_mean(x * 255.0))
         out = self.conv2(out1)
         features = []
         for index in range(self.num_rdb):
@@ -292,6 +304,7 @@ class MetaSRRDN(nn.Module):
         outputs = torch.matmul(cols, local_weight).permute(0, 1, 4, 2, 3)
         outputs = outputs.contiguous().view(x.size(0), grid, grid, self.out_channels, height, width).permute(0, 3, 4, 1, 5, 2)
         outputs = outputs.contiguous().view(x.size(0), self.out_channels, grid * height, grid * width)
+        outputs = self.add_mean(outputs).div_(255.0)
         if clamp:
             outputs = outputs.clamp_(0.0, 1.0)
         return torch.masked_select(outputs, mask).contiguous().view(x.size(0), self.out_channels, output_height, output_width)

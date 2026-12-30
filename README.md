@@ -42,14 +42,15 @@ Prediction uses mixed FP16 precision on CUDA and FP32 on CPU. Select a device wi
 
 ## Model weights
 
-[Release v1.0.0][release] includes [MetaSR_RDN weights][weights] and a [SHA-256 manifest][checksums].
+[Release v1.0.1][release] includes [MetaSR_RDN weights][weights] and a [SHA-256 manifest][checksums].
 `metasr download metasr-rdn` saves `metasr-rdn.pt` under `results/pretrained_models/` and verifies it
 against the [manifest packaged with the code](metasr/SHA256SUMS). Verified downloads are reused;
 a corrupted download or cached file stops before deserialization.
 
 The released `metasr-rdn.pt` uses the same standalone `kind=metasr.model.v1` format as this
-project's training exports, with explicit architecture and parameters. Its parameters start from
-the upstream MetaSR_RDN-DIV2K release and preserve the published state-dict namespaces and outputs.
+project's training exports, with explicit architecture and parameters. Its parameters come from
+the official author's [MetaSR_RDN `model_1000.pt`][official] and are converted without changing
+inference outputs, including the learned color-shift layers.
 Training exports `model.pt`, `best.pt`, `best_psnr.pt` and `best_ssim.pt` in that same format.
 
 ## Datasets
@@ -165,6 +166,7 @@ if __name__ == "__main__":
 The project is distributed under the [Apache License 2.0](LICENSE).
 
 [paper]: https://arxiv.org/abs/1903.00875
-[release]: https://github.com/Lornatang/metasr/releases/tag/v1.0.0
-[weights]: https://github.com/Lornatang/metasr/releases/download/v1.0.0/metasr-rdn.pt
-[checksums]: https://github.com/Lornatang/metasr/releases/download/v1.0.0/SHA256SUMS
+[release]: https://github.com/Lornatang/metasr/releases/tag/v1.0.1
+[weights]: https://github.com/Lornatang/metasr/releases/download/v1.0.1/metasr-rdn.pt
+[checksums]: https://github.com/Lornatang/metasr/releases/download/v1.0.1/SHA256SUMS
+[official]: https://github.com/XuecaiHu/Meta-SR-Pytorch

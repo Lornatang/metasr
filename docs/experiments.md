@@ -84,7 +84,7 @@ per epoch and 200 epochs. `optimizer.milestones` and `gamma` are available for o
 metasr train --config metasr-rdn
 ```
 
-The published MetaSR_RDN weights can initialize a new run with `--initial-weights`.
+The official author's MetaSR_RDN weights, released as `metasr-rdn.pt`, can initialize a new run with `--initial-weights`.
 Use `model.initial_weights: null` for random initialization.
 
 ### Training performance
