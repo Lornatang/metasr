@@ -97,8 +97,9 @@ Reduce `data.batch_size` first if device memory is tight. Set `data.workers: 0` 
 With workers, `prefetch_factor` controls the number of batches queued per worker. Increase `validation_batch_size`
 to group more same-size validation images. Full-image validation and standalone evaluation use FP32.
 
-The Meta-Upscale head predicts one 3 × 3 filter per candidate output coordinate, so memory grows with
-`ceil(scale)^2 * height * width`. Prediction tiling limits that growth for large images.
+The Meta-Upscale head predicts one 3 × 3 filter per candidate output coordinate. Repeated coordinates
+share one filter prediction, and inference builds those filters in row chunks, keeping full-image
+memory bounded for large inputs. Prediction tiling is also available for very large images.
 
 ### Distributed training
 
@@ -165,6 +166,8 @@ for scale in (2.0, 2.5, 3.0, 4.0):
 The evaluator uses full-image FP32 inference. Use `--datasets Set5` to select a single benchmark.
 `--output` writes one directory per benchmark. The predictor's CUDA autocast, aligned tiling and batch mode
 are separate deployment options.
+
+Measured results for the v1.0.1 official weights are listed in the [README benchmark table](../README.md#benchmark-results).
 
 - For isotropic scales 2, 3 and 4, stored bicubic pairs are used by default. Predictions stay in floating point.
   The luminance coefficients are 65.481, 128.553 and 24.966 with a 16-level offset on the 8-bit scale.

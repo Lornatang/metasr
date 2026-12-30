@@ -19,6 +19,8 @@ from torch.nn import functional as F
 
 from metasr.config import validate_scale
 
+_CHUNK_TOKENS = 32768
+
 
 class _ResidualBlock(nn.Module):
     """Concatenate one convolution and activation with the incoming features."""
@@ -289,39 +291,27 @@ class MetaSRRDN(nn.Module):
             features.append(out)
         out = self.global_feature_fusion(torch.cat(features, 1)) + out1
 
-        pos_matrix = pos_matrix.view(pos_matrix.size(1), -1)
-        local_weight = self.pos_to_weight(pos_matrix)
-        repeat_out = _repeat(out, grid)
-        cols = F.unfold(repeat_out, (3, 3), padding=1)
-        cols = cols.contiguous().view(cols.size(0) // grid**2, grid**2, cols.size(1), cols.size(2), 1).permute(0, 1, 3, 4, 2).contiguous()
-        local_weight = (
-            local_weight.contiguous()
-            .view(height, grid, width, grid, -1, self.out_channels)
-            .permute(1, 3, 0, 2, 4, 5)
-            .contiguous()
-            .view(grid**2, height * width, -1, self.out_channels)
-        )
-        outputs = torch.matmul(cols, local_weight).permute(0, 1, 4, 2, 3)
-        outputs = outputs.contiguous().view(x.size(0), grid, grid, self.out_channels, height, width).permute(0, 3, 4, 1, 5, 2)
-        outputs = outputs.contiguous().view(x.size(0), self.out_channels, grid * height, grid * width)
+        pos_grid = pos_matrix.view(height * grid, width * grid, 3)
+        outputs = out.new_empty((x.size(0), self.out_channels, grid * height, grid * width))
+        padded = F.pad(out, (1, 1, 1, 1)).unsqueeze(1).expand(-1, grid * grid, -1, -1, -1)
+        rows_per_chunk = max(1, _CHUNK_TOKENS // (grid * grid * width))
+        for row_start in range(0, height, rows_per_chunk):
+            row_end = min(height, row_start + rows_per_chunk)
+            pos_block = pos_grid[row_start * grid : row_end * grid].reshape(-1, 3)
+            # Coordinates repeat across phases, so evaluate the filter MLP once per unique position.
+            unique_pos, inverse = torch.unique(pos_block, dim=0, return_inverse=True)
+            unique_weights = self.pos_to_weight(unique_pos).view(-1, 9 * out.size(1), self.out_channels)
+            weights = unique_weights.index_select(0, inverse)
+            patch = padded[:, :, :, row_start : row_end + 2, :].reshape(-1, out.size(1), row_end - row_start + 2, width + 2)
+            cols = F.unfold(patch, (3, 3))
+            cols = cols.view(x.size(0), grid, grid, cols.size(1), row_end - row_start, width)
+            cols = cols.permute(0, 4, 1, 5, 2, 3).contiguous().view(x.size(0), -1, cols.size(3))
+            prediction = torch.matmul(cols.unsqueeze(2), weights.unsqueeze(0)).squeeze(2)
+            prediction = prediction.view(x.size(0), row_end - row_start, grid, width, grid, self.out_channels)
+            outputs[:, :, row_start * grid : row_end * grid] = prediction.permute(0, 5, 1, 2, 3, 4).reshape(
+                x.size(0), self.out_channels, (row_end - row_start) * grid, width * grid
+            )
         outputs = self.add_mean(outputs).div_(255.0)
         if clamp:
             outputs = outputs.clamp_(0.0, 1.0)
         return torch.masked_select(outputs, mask).contiguous().view(x.size(0), self.out_channels, output_height, output_width)
-
-
-def _repeat(x: torch.Tensor, grid: int) -> torch.Tensor:
-    """Repeat each low-resolution feature into a grid-by-grid block.
-
-    Args:
-        x: NCHW low-resolution features.
-        grid: Integer ceiling of the magnification factor.
-
-    Returns:
-        torch.Tensor: Repeated features ordered as batch then row and column phase.
-    """
-    batch_size, channels, height, width = x.size()
-    out = x.view(batch_size, channels, height, 1, width, 1)
-    out = torch.cat([out] * grid, 3)
-    out = torch.cat([out] * grid, 5).permute(0, 3, 5, 1, 2, 4)
-    return out.contiguous().view(-1, channels, height, width)

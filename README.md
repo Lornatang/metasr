@@ -53,6 +53,12 @@ the official author's [MetaSR_RDN `model_1000.pt`][official] and are converted w
 inference outputs, including the learned color-shift layers.
 Training exports `model.pt`, `best.pt`, `best_psnr.pt` and `best_ssim.pt` in that same format.
 
+| Network | Scales | Model name | Weights |
+| --- | --- | --- | --- |
+| MetaSR_RDN | 1.1–4.0 training range; any factor of at least one is accepted | `metasr-rdn` | [`metasr-rdn.pt`][weights] |
+
+Release v1.0.1 replaces the earlier v1.0.0 weights with the official author's checkpoint.
+
 ## Datasets
 
 The first training or evaluation run downloads the required Hugging Face Parquet shards.
@@ -85,9 +91,22 @@ regenerate aligned pairs from the highest-coverage stored HR reference. The eval
 `ceil(scale)` pixels from every edge before scoring luminance. The overall mean gives each
 benchmark equal weight. See the [evaluation protocol](docs/experiments.md#evaluation-protocol).
 
-The previous README reported Set14 luminance PSNR values for the original evaluation protocol.
-Those legacy numbers are retained in the [experiment notes](docs/experiments.md#legacy-results) and
-are not measurements from the new Parquet protocol.
+### Benchmark results
+
+**Measured results.** These scores use the [v1.0.1 MetaSR_RDN weights][release] and full-image FP32
+inference. Integer scales 2×, 3× and 4× use stored bicubic pairs; the evaluator crops `scale` pixels
+from each edge before scoring BT.601 luminance and leaves predictions in floating point.
+Each cell shows **PSNR (dB) / SSIM**. Higher is better for both metrics. Each dataset mean is the
+average of per-image scores.
+
+| Model | Scale | Set5 | Set14 | BSD100 | Urban100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MetaSR_RDN | 2× | 38.26 / 0.9614 | 34.04 / 0.9209 | 32.37 / 0.9015 | 33.05 / 0.9365 |
+| MetaSR_RDN | 3× | 34.77 / 0.9300 | 30.58 / 0.8469 | 29.29 / 0.8096 | 28.94 / 0.8678 |
+| MetaSR_RDN | 4× | 32.51 / 0.8991 | 28.84 / 0.7881 | 27.76 / 0.7426 | 26.70 / 0.8056 |
+
+The legacy table from the previous flat project is retained in the
+[experiment notes](docs/experiments.md#legacy-results) for provenance.
 
 ## Train
 

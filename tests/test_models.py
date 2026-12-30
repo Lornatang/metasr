@@ -16,6 +16,7 @@ import math
 import pytest
 import torch
 
+from metasr.models import networks
 from metasr.models.networks import MetaSRRDN, weight_prediction_matrix
 
 
@@ -75,6 +76,19 @@ def test_model_initializes_official_mean_shift_layers():
     torch.testing.assert_close(model.add_mean.weight, identity, rtol=0, atol=0)
     torch.testing.assert_close(model.sub_mean.bias, -bias, rtol=0, atol=0)
     torch.testing.assert_close(model.add_mean.bias, bias, rtol=0, atol=0)
+
+
+def test_chunked_meta_upscale_matches_single_chunk(monkeypatch):
+    """Split row blocks without changing batched predictions."""
+    torch.manual_seed(7)
+    model = MetaSRRDN(channels=8, growth_channels=4, num_rdb=1, num_rb=1).eval()
+    x = torch.rand(2, 3, 9, 11)
+    with torch.inference_mode():
+        expected = model(x, 2.5)
+    monkeypatch.setattr(networks, "_CHUNK_TOKENS", 16)
+    with torch.inference_mode():
+        actual = model(x, 2.5)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
 
 
 @pytest.mark.parametrize("height,width,scale", [(6, 8, 1.5), (7, 9, 2.5), (8, 10, 4.0), (5, 6, 1.1)])
