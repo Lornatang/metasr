@@ -28,6 +28,7 @@ from conftest import make_image_pair, write_shard
 
 from metasr import Predictor, evaluate, train
 from metasr.cli import main
+from metasr.config import Config
 from metasr.data.dataset import build_training_data, prepare_batch
 from metasr.engine.runtime import TrainingContext
 from metasr.engine.trainer import Trainer
@@ -37,7 +38,7 @@ CPU = torch.device("cpu")
 
 
 @pytest.mark.parametrize("workers", [0, 1])
-def test_resume_reproduces_continuous_training(sample_config, tmp_path, workers):
+def test_resume_reproduces_continuous_training(sample_config: Config, tmp_path: Path, workers: int) -> None:
     """Compare all tensors, RNG streams, optimizer state, counters, history and exported weights.
 
     Args:
@@ -66,7 +67,7 @@ def test_resume_reproduces_continuous_training(sample_config, tmp_path, workers)
     assert set(actual["states"]) == {"optimizer", "model", "ema", "scheduler", "scaler"}
 
 
-def test_bad_resume_preserves_output(sample_config, tmp_path):
+def test_bad_resume_preserves_output(sample_config: Config, tmp_path: Path) -> None:
     """Reject invalid targets, conflicting options, changed data or broken state before writing anything.
 
     Args:
@@ -80,8 +81,12 @@ def test_bad_resume_preserves_output(sample_config, tmp_path):
     (run / "best.pt").unlink()
     (run / "metrics.csv").write_bytes(b"unchanged")
 
-    def contents():
-        """Capture every existing artifact."""
+    def contents() -> dict[Path, bytes]:
+        """Capture every existing artifact.
+
+        Returns:
+            dict[Path, bytes]: Existing run files and their bytes.
+        """
         return {f: f.read_bytes() for f in run.rglob("*") if f.is_file()}
 
     before = contents()
@@ -119,7 +124,7 @@ def test_bad_resume_preserves_output(sample_config, tmp_path):
 
 
 @pytest.mark.parametrize("ema", [None, 0.5])
-def test_initial_weights_start_new_run(sample_config, tmp_path, ema):
+def test_initial_weights_start_new_run(sample_config: Config, tmp_path: Path, ema: float | None) -> None:
     """Start with fresh counters and export the exact validation network.
 
     Args:
@@ -140,7 +145,7 @@ def test_initial_weights_start_new_run(sample_config, tmp_path, ema):
         train(cfg, device="cpu", output=tmp_path, initial_weights=first / "last.pt")
 
 
-def test_training_overfits_fixed_patch(sample_config):
+def test_training_overfits_fixed_patch(sample_config: Config) -> None:
     """Check pixel L1, gradient updates and milestone decay against one synthetic pair.
 
     Args:
@@ -161,7 +166,7 @@ def test_training_overfits_fixed_patch(sample_config):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="Requires CUDA")
-def test_cuda_amp_training(sample_config, tmp_path):
+def test_cuda_amp_training(sample_config: Config, tmp_path: Path) -> None:
     """Validate fused Adam, scaler and EMA under overflow, then score a CUDA export.
 
     Args:
@@ -183,7 +188,7 @@ def test_cuda_amp_training(sample_config, tmp_path):
     assert evaluate(sample_config, weights=run / "model.pt", device="cuda")["mean"]["psnr"] == pytest.approx(state["rows"][-1]["psnr"], abs=1e-5)
 
 
-def _distributed_worker(rank, cfg, root, device):
+def _distributed_worker(rank: int, cfg: Config, root: Path, device: str) -> None:
     """Run the same resume boundary on both Gloo processes with a local rendezvous.
 
     Args:
@@ -205,7 +210,7 @@ def _distributed_worker(rank, cfg, root, device):
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(torch.cuda.device_count() < 2, reason="Requires two GPUs"))])
 @pytest.mark.skipif(not dist.is_gloo_available(), reason="Requires Gloo")
-def test_distributed_training_restores_both_ranks(sample_config, tmp_path, device):
+def test_distributed_training_restores_both_ranks(sample_config: Config, tmp_path: Path, device: str) -> None:
     """Exercise distributed training and the empty validation partition on rank one.
 
     Args:
@@ -224,7 +229,7 @@ def test_distributed_training_restores_both_ranks(sample_config, tmp_path, devic
     assert evaluate(sample_config, run / "model.pt", device)["mean"]["psnr"] == pytest.approx(state["progress"]["psnr"], abs=tolerance)
 
 
-def _assert_identical(actual, expected):
+def _assert_identical(actual: object, expected: object) -> None:
     """Compare every nested value, including RNG metadata, strings and tensor storage.
 
     Args:
@@ -245,18 +250,18 @@ def _assert_identical(actual, expected):
         assert actual == expected
 
 
-def test_cli_import_does_not_load_torch():
+def test_cli_import_does_not_load_torch() -> None:
     """Basic help and downloads should work without the training stack."""
     subprocess.run([sys.executable, "-c", "import sys, metasr.cli; assert 'torch' not in sys.modules and 'datasets' not in sys.modules"], check=True)
 
 
-def test_cli_runs_training_evaluation_and_prediction(tmp_path, sample_config, capsys):
+def test_cli_runs_training_evaluation_and_prediction(tmp_path: Path, sample_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     """Exercise YAML configuration, selected benchmarks and fractional prediction.
 
     Args:
         tmp_path (Path): Temporary directory for this experiment.
         sample_config (Config): Small model, synthetic training originals and two local benchmarks.
-        capsys (pytest.CaptureFixture): Captured CLI output and diagnostics.
+        capsys (pytest.CaptureFixture[str]): Captured CLI output and diagnostics.
     """
     recipe = tmp_path / "config.yaml"
     recipe.write_text(yaml.safe_dump(asdict(sample_config)))
@@ -280,7 +285,7 @@ def test_cli_runs_training_evaluation_and_prediction(tmp_path, sample_config, ca
 
 
 @pytest.mark.parametrize("scale", [1.5, 2.5, 4.0, 1.4])
-def test_tiling_and_mixed_batches(tmp_path, sample_config, scale):
+def test_tiling_and_mixed_batches(tmp_path: Path, sample_config: Config, scale: float) -> None:
     """Cover odd sizes, fractional grid alignment, mixed dimensions and overlapping paths.
 
     Args:
@@ -312,7 +317,7 @@ def test_tiling_and_mixed_batches(tmp_path, sample_config, scale):
         single.predict(inputs / "0.png", path)
 
 
-def test_validation_and_selected_weights(sample_config, tmp_path, monkeypatch):
+def test_validation_and_selected_weights(sample_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep independent PSNR/SSIM records and select the configured metric.
 
     Args:
@@ -320,15 +325,19 @@ def test_validation_and_selected_weights(sample_config, tmp_path, monkeypatch):
         tmp_path (Path): Temporary directory for this experiment.
         monkeypatch (pytest.MonkeyPatch): Scope patches and restore the original behavior after the test.
     """
-    cfg = replace(
-        sample_config,
-        train=replace(sample_config.train, epochs=2),
-        evaluation=replace(sample_config.evaluation, selection_metric="ssim"),
-    )
+    cfg = replace(sample_config, train=replace(sample_config.train, epochs=2), evaluation=replace(sample_config.evaluation, selection_metric="ssim"))
     values = iter([(23, 0.94), (20, 0.98)])
 
-    def scores(*args, **kwargs):
-        """Decouple metric order from the two training steps."""
+    def scores(*args: object, **kwargs: object) -> dict:
+        """Decouple metric order from the two training steps.
+
+        Args:
+            *args (object): Positional arguments passed by the evaluator.
+            **kwargs (object): Keyword arguments passed by the evaluator.
+
+        Returns:
+            dict: Metrics for the next validation epoch.
+        """
         psnr, ssim = next(values)
         return {"datasets": {}, "mean": {"psnr": psnr, "ssim": ssim}}
 

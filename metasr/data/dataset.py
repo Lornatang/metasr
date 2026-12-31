@@ -14,6 +14,7 @@
 import hashlib
 import random
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
@@ -28,13 +29,15 @@ from torch.utils.data import DataLoader, Dataset, Sampler, default_collate
 from metasr.config import BenchmarkSource, Config, DatasetSource, EvaluationConfig
 from metasr.utils.image import benchmark_pair, bgr_to_tensor, bicubic_downsample
 
+TRAINING_SCALES = tuple(round(i / 10, 1) for i in range(11, 41))
+
 
 class _ParquetDataset(Dataset):
     """Read a complete split of numbered Parquet shards into memory-mapped Arrow tables."""
 
     columns: tuple[str, ...]
 
-    def __init__(self, source: DatasetSource):
+    def __init__(self, source: DatasetSource) -> None:
         """Validate the split and select the columns required by its dataset.
 
         Args:
@@ -50,12 +53,7 @@ class _ParquetDataset(Dataset):
             if not re.fullmatch(r"[\w.-]+/[\w.-]+", source.dataset):
                 raise FileNotFoundError(f"Snapshot directory not found: {root}")
             root = Path(
-                snapshot_download(
-                    source.dataset,
-                    repo_type="dataset",
-                    revision=source.revision,
-                    allow_patterns=[f"data/{source.split}-*.parquet"],
-                )
+                snapshot_download(source.dataset, repo_type="dataset", revision=source.revision, allow_patterns=[f"data/{source.split}-*.parquet"])
             )
             revision = root.name
         elif source.revision is not None:
@@ -97,6 +95,18 @@ class _ParquetDataset(Dataset):
         """
         return len(self.names)
 
+    def fingerprints(self, columns: tuple[str, ...], indices: list[int]) -> set[bytes]:
+        """Identify exact duplicates across splits without decoding every training image.
+
+        Args:
+            columns (tuple[str, ...]): Image columns to compare across splits.
+            indices (list[int]): Selected row indices in the snapshot.
+
+        Returns:
+            set[bytes]: SHA-256 digests of the selected encoded images.
+        """
+        return {hashlib.sha256(self._image_bytes(column, i)).digest() for column in columns for i in indices}
+
     def _image_bytes(self, column: str, index: int) -> bytes:
         """Require the file payload in the snapshot, ignoring external image paths.
 
@@ -111,18 +121,6 @@ class _ParquetDataset(Dataset):
         if not data or not data["bytes"]:
             raise ValueError(f"Missing {column} bytes for {self.names[index]}")
         return data["bytes"]
-
-    def fingerprints(self, columns: tuple[str, ...], indices: list[int]) -> set[bytes]:
-        """Identify exact duplicates across splits without decoding every training image.
-
-        Args:
-            columns (tuple[str, ...]): Image columns to compare across splits.
-            indices (list[int]): Selected row indices in the snapshot.
-
-        Returns:
-            set[bytes]: SHA-256 digests of the selected encoded images.
-        """
-        return {hashlib.sha256(self._image_bytes(column, i)).digest() for column in columns for i in indices}
 
     def _decode_image(self, column: str, index: int) -> np.ndarray:
         """Decode one embedded image without extracting a file.
@@ -144,28 +142,10 @@ class _ParquetDataset(Dataset):
         return image
 
 
-TRAINING_SCALES = tuple(round(i / 10, 1) for i in range(11, 41))
-
-
-def sample_scale(seed: int, epoch: int, step: int) -> float:
-    """Share one magnification factor per global batch.
-
-    Args:
-        seed (int): Base seed shared by all training ranks.
-        epoch (int): Zero-based epoch index.
-        step (int): Zero-based batch index within the epoch.
-
-    Returns:
-        float: Isotropic factor shared by this batch.
-    """
-    rng = random.Random(f"{seed}:{epoch}:{step}")
-    return rng.choice(TRAINING_SCALES)
-
-
 class BatchSampler(Sampler[list[tuple[int, int, int]]]):
     """Sample distinct originals per global step and divide that batch across ranks."""
 
-    def __init__(self, config: Config, count: int, rank: int, world_size: int):
+    def __init__(self, config: Config, count: int, rank: int, world_size: int) -> None:
         """Keep step identity in each index so persistent workers can replay a resumed run.
 
         Args:
@@ -187,11 +167,19 @@ class BatchSampler(Sampler[list[tuple[int, int, int]]]):
             raise ValueError("Require a full global batch divisible by world_size and a valid rank")
 
     def __len__(self) -> int:
-        """Return the fixed iteration budget."""
+        """Return the fixed iteration budget.
+
+        Returns:
+            int: Number of selected image pairs.
+        """
         return self.steps
 
-    def __iter__(self):
-        """Give every rank the same ordered draws before partitioning."""
+    def __iter__(self) -> Iterator[list[tuple[int, int, int]]]:
+        """Give every rank the same ordered draws before partitioning.
+
+        Yields:
+            list[tuple[int, int, int]]: One batch of image indices, epoch numbers and step numbers for this rank.
+        """
         rng = random.Random(f"{self.seed}:{self.epoch}")
         for step in range(self.steps):
             indices = rng.sample(range(self.count), self.batch)
@@ -203,7 +191,7 @@ class TrainingDataset(_ParquetDataset):
 
     columns = ("filename", "image")
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config) -> None:
         """Filter mixed DIV2K tracks and verify the number of originals.
 
         Args:
@@ -223,7 +211,11 @@ class TrainingDataset(_ParquetDataset):
         self.size, self.seed = data.patch_size, config.train.seed
 
     def __len__(self) -> int:
-        """Count HR originals."""
+        """Count HR originals.
+
+        Returns:
+            int: Number of selected image pairs.
+        """
         return len(self.indices)
 
     def __getitem__(self, index: tuple[int, int, int]) -> dict:
@@ -253,31 +245,12 @@ class TrainingDataset(_ParquetDataset):
         return {"gt": bgr_to_tensor(patch, normalize=False), "name": name, "scale": scale}
 
 
-def prepare_batch(batch: dict, size: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, float]:
-    """Downsample HR patches on the training device and normalize both images.
-
-    Args:
-        batch (dict): Collated HR crops, scale factors and LR context sizes.
-        size (int): Requested LR patch size in pixels.
-        device (torch.device): Device on which to place the result.
-
-    Returns:
-        tuple[torch.Tensor, torch.Tensor, float]: Normalized LR and GT batches followed by the isotropic factor.
-    """
-    scale = float(batch["scale"][0])
-    if not bool((batch["scale"] == batch["scale"][0]).all()):
-        raise ValueError("All patches in a batch must share one scale")
-    gt = batch["gt"].to(device, non_blocking=True).float().div_(255)
-    lr = bicubic_downsample(gt, size, size)
-    return lr, gt, scale
-
-
 class BenchmarkDataset(_ParquetDataset):
     """Read a stored integer pair or regenerate any requested pair from the HR reference."""
 
     columns = ("filename", "lr", "gt", "scale", "degradation")
 
-    def __init__(self, source: BenchmarkSource, evaluation: EvaluationConfig):
+    def __init__(self, source: BenchmarkSource, evaluation: EvaluationConfig) -> None:
         """Prefer x2 GT for synthesized scales because it loses the fewest border pixels.
 
         Args:
@@ -306,7 +279,11 @@ class BenchmarkDataset(_ParquetDataset):
             raise ValueError(f"Invalid or duplicate filename in {source.name}")
 
     def __len__(self) -> int:
-        """Count image pairs at the selected scale."""
+        """Count image pairs at the selected scale.
+
+        Returns:
+            int: Number of selected image pairs.
+        """
         return len(self.indices)
 
     def __getitem__(self, index: int) -> dict:
@@ -345,15 +322,19 @@ def _initialize_worker(worker_id: int) -> None:
 
 
 def build_training_data(
-    config: Config, device: torch.device, *, rank: int = 0, world_size: int = 1
+    config: Config,
+    device: torch.device,
+    *,
+    rank: int = 0,
+    world_size: int = 1,
 ) -> tuple[DataLoader, dict[str, list[dict]], dict]:
     """Build a sharded training loader and cache full-image pairs by benchmark and shape.
 
     Args:
         config (Config): Recipe defining the training split, validation benchmarks and batch sizes.
         device (torch.device): Target device for the batches.
-        rank (int, optional): Process index within the training group.
-        world_size (int, optional): Number of processes sharing a global batch.
+        rank (int): Process index within the training group.
+        world_size (int): Number of processes sharing a global batch.
 
     Returns:
         tuple[DataLoader, dict[str, list[dict]], dict]: Training loader, cached benchmark batches and
@@ -367,7 +348,7 @@ def build_training_data(
         raise ValueError("Use a valid rank and a global batch_size divisible by world_size")
     train_data = TrainingDataset(config)
     pin = device.type == "cuda"
-    sampler = BatchSampler(config, len(train_data), rank, world_size)
+    sampler = BatchSampler(config, len(train_data), rank, world_size=world_size)
     training = DataLoader(
         train_data,
         batch_sampler=sampler,
@@ -403,3 +384,37 @@ def build_training_data(
                     batch["lr"] = batch["lr"].pin_memory()
                 validation[source.name].append(batch)
     return training, validation, {"train": train_data.metadata, "benchmarks": benchmarks}
+
+
+def prepare_batch(batch: dict, size: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, float]:
+    """Downsample HR patches on the training device and normalize both images.
+
+    Args:
+        batch (dict): Collated HR crops, scale factors and LR context sizes.
+        size (int): Requested LR patch size in pixels.
+        device (torch.device): Device on which to place the result.
+
+    Returns:
+        tuple[torch.Tensor, torch.Tensor, float]: Normalized LR and GT batches followed by the isotropic factor.
+    """
+    scale = float(batch["scale"][0])
+    if not bool((batch["scale"] == batch["scale"][0]).all()):
+        raise ValueError("All patches in a batch must share one scale")
+    gt = batch["gt"].to(device, non_blocking=True).float().div_(255)
+    lr = bicubic_downsample(gt, size, size)
+    return lr, gt, scale
+
+
+def sample_scale(seed: int, epoch: int, step: int) -> float:
+    """Share one magnification factor per global batch.
+
+    Args:
+        seed (int): Base seed shared by all training ranks.
+        epoch (int): Zero-based epoch index.
+        step (int): Zero-based batch index within the epoch.
+
+    Returns:
+        float: Isotropic factor shared by this batch.
+    """
+    rng = random.Random(f"{seed}:{epoch}:{step}")
+    return rng.choice(TRAINING_SCALES)

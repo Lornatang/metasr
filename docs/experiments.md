@@ -169,7 +169,7 @@ are separate deployment options.
 
 Measured results for the v1.0.0 MetaSR_RDN weights are listed in the [README benchmark table](../README.md#benchmark-results).
 
-- For isotropic scales 2, 3 and 4, stored bicubic pairs are used by default. Predictions stay in floating point.
+- For isotropic scales 2, 3, 4 and 8, stored bicubic pairs are used by default. Predictions stay in floating point.
   The luminance coefficients are 65.481, 128.553 and 24.966 with a 16-level offset on the 8-bit scale.
 - For other scales or `--paper`, start with the GT from the smallest stored scale (2× on these snapshots)
   or an uncropped `image` row. Crop from the top left to fit the rational factor, downsample using

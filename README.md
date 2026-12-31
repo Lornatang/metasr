@@ -84,7 +84,7 @@ metasr evaluate --config metasr-rdn --datasets Set5 Set14 --output results/evalu
 ```
 
 Use `--weights` to score a training export or the downloaded pretrained model.
-Integer scales 2, 3 and 4 use stored bicubic pairs by default; fractional scales and `--paper`
+Integer scales 2, 3, 4 and 8 use stored bicubic pairs by default. Other scales and `--paper`
 regenerate aligned pairs from the highest-coverage stored HR reference. The evaluator crops
 `ceil(scale)` pixels from every edge before scoring luminance. The overall mean gives each
 benchmark equal weight. See the [evaluation protocol](docs/experiments.md#evaluation-protocol).

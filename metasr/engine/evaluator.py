@@ -31,6 +31,55 @@ from metasr.utils.image import save_image, tensor_to_bgr
 from .runtime import reduce_sum, select_device
 
 
+def evaluate(
+    config: Config | str | Path = "metasr-rdn",
+    weights: str | Path | None = None,
+    device: str = "auto",
+    output: str | Path | None = None,
+    *,
+    datasets: list[str] | None = None,
+    scale: float | None = None,
+    paper: bool | None = None,
+) -> EvaluationResult:
+    """Evaluate MetaSR_RDN on stored pairs or synthesize LR images at arbitrary scales.
+
+    Args:
+        config (Config | str | Path): Validated recipe or path to a YAML file.
+        weights (str | Path | None): Model weights. Defaults to the
+            verified pretrained file in the pretrained model directory.
+        device (str): CPU, CUDA device or automatic device selection.
+        output (str | Path | None): Directory for reconstructed images,
+            grouped by benchmark name.
+        datasets (list[str] | None): Configured names, Hub IDs or local
+            snapshots. Defaults to all benchmarks in the recipe.
+        scale (float | None): Isotropic magnification factor. Defaults to the recipe.
+        paper (bool | None): Generate aligned pairs and quantize outputs even for integer scales.
+
+    Returns:
+        EvaluationResult: Image counts, quality scores and equally weighted benchmark means.
+
+    Raises:
+        FileNotFoundError: If the requested weights or local split cannot be found.
+        ValueError: If a scale is invalid or a benchmark fails validation.
+    """
+    recipe = load_config(config)
+    ev = recipe.evaluation
+    recipe = replace(recipe, evaluation=replace(ev, scale=scale if scale is not None else ev.scale, paper=ev.paper if paper is None else paper))
+    if datasets is not None:
+        sources = {src.name: src for src in recipe.evaluation.benchmarks}
+        sources.update({src.dataset: src for src in recipe.evaluation.benchmarks})
+        selected = tuple(sources.get(name) or BenchmarkSource(name) for name in datasets)
+        recipe = replace(recipe, evaluation=replace(recipe.evaluation, benchmarks=selected))
+    target = select_device(device)
+    model = load_model(weights or WEIGHTS, target)
+    loaders = {}
+    for src in recipe.evaluation.benchmarks:
+        if output and Path(src.dataset).is_dir() and Path(output, src.name).resolve().is_relative_to(Path(src.dataset).resolve()):
+            raise ValueError("Evaluation output cannot overwrite inputs")
+        loaders[src.name] = DataLoader(BenchmarkDataset(src, recipe.evaluation), batch_size=1)
+    return evaluate_batches(model, loaders, recipe, device=target, output=Path(output) if output else None)
+
+
 @torch.inference_mode()
 def evaluate_batches(
     model: nn.Module,
@@ -50,8 +99,8 @@ def evaluate_batches(
         loaders (Mapping[str, Iterable[dict]]): Named batches of LR inputs, GT targets and filenames.
         config (Config): Recipe specifying the border crop and luminance policy.
         device (torch.device): Device for the image batches and score accumulators.
-        output (Path | None, optional): Parent directory for per-dataset predictions.
-        distributed (bool, optional): Sum each benchmark's scores and counts across disjoint rank partitions.
+        output (Path | None): Parent directory for per-dataset predictions.
+        distributed (bool): Sum each benchmark's scores and counts across disjoint rank partitions.
 
     Returns:
         EvaluationResult: Per-dataset counts and scores plus the mean of each metric.
@@ -71,7 +120,7 @@ def evaluate_batches(
             lr = batch["lr"].to(device, non_blocking=True)
             gt = batch["gt"].to(device, non_blocking=True)
             sr = model(lr, ev.scale)
-            scores = list(compute_psnr_ssim(sr, gt, border, ev.y_only, paper=ev.generate_pairs))
+            scores = list(compute_psnr_ssim(sr, gt, border, y_only=ev.y_only, paper=ev.generate_pairs))
             totals[:-1] += torch.stack(scores).sum(dim=1, dtype=torch.float64)
             count += len(sr)
             if output:
@@ -87,59 +136,3 @@ def evaluate_batches(
         datasets[name] = dict(zip(metrics, (totals[:-1] / count).tolist(), strict=True), num_images=count)
     mean = {key: fmean(scores[key] for scores in datasets.values()) for key in metrics}
     return {"datasets": datasets, "mean": mean}
-
-
-def evaluate(
-    config: Config | str | Path = "metasr-rdn",
-    weights: str | Path | None = None,
-    device: str = "auto",
-    output: str | Path | None = None,
-    *,
-    datasets: list[str] | None = None,
-    scale: float | None = None,
-    paper: bool | None = None,
-) -> EvaluationResult:
-    """Evaluate MetaSR_RDN on stored pairs or synthesize LR images at arbitrary scales.
-
-    Args:
-        config (Config | str | Path): Validated recipe or path to a YAML file.
-        weights (str | Path | None, optional): Model weights. Defaults to the
-            verified pretrained file in the pretrained model directory.
-        device (str, optional): CPU, CUDA device or automatic device selection.
-        output (str | Path | None, optional): Directory for reconstructed images,
-            grouped by benchmark name.
-        datasets (list[str] | None, optional): Configured names, Hub IDs or local
-            snapshots. Defaults to all benchmarks in the recipe.
-        scale (float | None, optional): Isotropic magnification factor. Defaults to the recipe.
-        paper (bool | None, optional): Generate aligned pairs and quantize outputs even for integer scales.
-
-    Returns:
-        EvaluationResult: Image counts, quality scores and equally weighted benchmark means.
-
-    Raises:
-        FileNotFoundError: If the requested weights or local split cannot be found.
-        ValueError: If a scale is invalid or a benchmark fails validation.
-    """
-    recipe = load_config(config)
-    ev = recipe.evaluation
-    recipe = replace(
-        recipe,
-        evaluation=replace(
-            ev,
-            scale=scale if scale is not None else ev.scale,
-            paper=ev.paper if paper is None else paper,
-        ),
-    )
-    if datasets is not None:
-        sources = {src.name: src for src in recipe.evaluation.benchmarks}
-        sources.update({src.dataset: src for src in recipe.evaluation.benchmarks})
-        selected = tuple(sources.get(name) or BenchmarkSource(name) for name in datasets)
-        recipe = replace(recipe, evaluation=replace(recipe.evaluation, benchmarks=selected))
-    target = select_device(device)
-    model = load_model(weights or WEIGHTS, target)
-    loaders = {}
-    for src in recipe.evaluation.benchmarks:
-        if output and Path(src.dataset).is_dir() and Path(output, src.name).resolve().is_relative_to(Path(src.dataset).resolve()):
-            raise ValueError("Evaluation output cannot overwrite inputs")
-        loaders[src.name] = DataLoader(BenchmarkDataset(src, recipe.evaluation), batch_size=1)
-    return evaluate_batches(model, loaders, recipe, target, Path(output) if output else None)

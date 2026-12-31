@@ -19,11 +19,11 @@ import pytest
 import torch
 from conftest import encode_image, make_image_pair, write_shard
 
-from metasr.config import BenchmarkSource
+from metasr.config import BenchmarkSource, Config
 from metasr.data.dataset import BenchmarkDataset, TrainingDataset, build_training_data, prepare_batch
 
 
-def test_training_batches(sample_config):
+def test_training_batches(sample_config: Config) -> None:
     """Check deterministic crops, per-step scales and exact alignment.
 
     Args:
@@ -41,7 +41,7 @@ def test_training_batches(sample_config):
     assert (lr * 255).round().equal(lr * 255)
 
 
-def test_distributed_partition(sample_config):
+def test_distributed_partition(sample_config: Config) -> None:
     """Give ranks unique rows, the same shape and full metadata, including empty validation partitions.
 
     Args:
@@ -55,7 +55,7 @@ def test_distributed_partition(sample_config):
         build_training_data(sample_config, torch.device("cpu"), world_size=3)
 
 
-def test_overlap_and_track_filter(sample_config):
+def test_overlap_and_track_filter(sample_config: Config) -> None:
     """Reject identical bytes across splits and missing HR tracks.
 
     Args:
@@ -71,7 +71,7 @@ def test_overlap_and_track_filter(sample_config):
         build_training_data(cfg, torch.device("cpu"))
 
 
-def test_select_or_generate_pairs(sample_config, tmp_path):
+def test_select_or_generate_pairs(sample_config: Config, tmp_path: Path) -> None:
     """Use the stored pair or generate a fractional pair from the highest coverage GT.
 
     Args:
@@ -81,6 +81,8 @@ def test_select_or_generate_pairs(sample_config, tmp_path):
     ev = sample_config.evaluation
     source = ev.benchmarks[0]
     assert BenchmarkDataset(source, ev)[0]["lr"].shape == (3, 32, 40)
+    stored = BenchmarkDataset(source, replace(ev, scale=8))[0]
+    assert stored["lr"].shape == (3, 32, 40) and stored["gt"].shape == (3, 256, 320)
     fractional = replace(ev, scale=2.5)
     for row in [{"filename": "x.png", "image": encode_image(np.zeros((64, 80, 3), np.uint8))}, make_image_pair()]:
         root = tmp_path / ("raw" if "image" in row else "paired")
@@ -90,7 +92,7 @@ def test_select_or_generate_pairs(sample_config, tmp_path):
 
 
 @pytest.mark.parametrize("problem", ["shard", "names", "size", "degradation", "scale", "count", "bytes", "traversal"])
-def test_invalid_benchmarks(problem, tmp_path, sample_config):
+def test_invalid_benchmarks(problem: str, tmp_path: Path, sample_config: Config) -> None:
     """Require complete shards, unambiguous names and decodable, aligned images.
 
     Args:
@@ -116,7 +118,7 @@ def test_invalid_benchmarks(problem, tmp_path, sample_config):
         BenchmarkDataset(source, sample_config.evaluation)[0]
 
 
-def test_training_scale_grid():
+def test_training_scale_grid() -> None:
     """Sample all 30 isotropic factors from 1.1 through 4.0 in tenths."""
     from metasr.data.dataset import TRAINING_SCALES, sample_scale
 
@@ -125,7 +127,7 @@ def test_training_scale_grid():
     assert {sample_scale(42, 0, i) for i in range(1000)} == set(TRAINING_SCALES)
 
 
-def test_extrapolation_without_stored_pairs(sample_config):
+def test_extrapolation_without_stored_pairs(sample_config: Config) -> None:
     """Support unseen integer factors in addition to fractional scales.
 
     Args:

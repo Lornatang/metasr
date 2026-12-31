@@ -21,6 +21,21 @@ PRETRAINED_DIR = Path("results", "pretrained_models")
 TRAIN_DIR = Path("results", "train")
 
 
+def _validate_int(name: str, value: int, minimum: int = 1) -> None:
+    """Require an integer in range and reject booleans.
+
+    Args:
+        name (str): Configuration field to report.
+        value (int): Field value to check.
+        minimum (int): Inclusive lower bound.
+
+    Raises:
+        ValueError: If the value is not an integer or is below the minimum.
+    """
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+
+
 def validate_scale(scale: float) -> None:
     """Reject invalid magnification factors before building a model or resizing.
 
@@ -28,25 +43,10 @@ def validate_scale(scale: float) -> None:
         scale (float): Magnification factor for both spatial axes.
 
     Raises:
-        ValueError: If the factor is nonfinite and smaller than one.
+        ValueError: If the factor is nonfinite or smaller than one.
     """
     if type(scale) not in (float, int) or not isfinite(scale) or scale < 1:
         raise ValueError("Scale factor must be finite and at least one")
-
-
-def _validate_int(name: str, value: int, minimum: int = 1) -> None:
-    """Require an integer in range and reject booleans.
-
-    Args:
-        name: Configuration field to report.
-        value: Field value to check.
-        minimum: Inclusive lower bound.
-
-    Raises:
-        ValueError: If the value is not an integer or is below the minimum.
-    """
-    if type(value) is not int or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,11 @@ class DatasetSource:
 
     @property
     def name(self) -> str:
-        """The repository or directory basename used in evaluation reports."""
+        """The repository or directory basename used in evaluation reports.
+
+        Returns:
+            str: Name used in reports and saved runs.
+        """
         return Path(self.dataset).name
 
 
@@ -138,7 +142,11 @@ class ModelConfig:
 
     @property
     def architecture(self) -> dict[str, int]:
-        """Arguments used to construct the network, excluding initial weights."""
+        """Arguments used to construct the network, excluding initial weights.
+
+        Returns:
+            dict[str, int]: Constructor arguments for the network.
+        """
         return {name: value for name, value in asdict(self).items() if name != "initial_weights"}
 
 
@@ -288,11 +296,6 @@ class EvaluationConfig:
     selection_metric: str = "psnr"
     y_only: bool = True
 
-    @property
-    def generate_pairs(self) -> bool:
-        """Generate LR from HR for the paper protocol and arbitrary scales."""
-        return self.paper or self.scale not in (2, 3, 4)
-
     def __post_init__(self) -> None:
         """Validate benchmark identities, metric selection and color mode."""
         validate_scale(self.scale)
@@ -306,6 +309,15 @@ class EvaluationConfig:
             raise ValueError("selection_metric must be psnr or ssim")
         if type(self.y_only) is not bool:
             raise ValueError("y_only must be true or false")
+
+    @property
+    def generate_pairs(self) -> bool:
+        """Generate LR images for the paper protocol or scales without stored pairs.
+
+        Returns:
+            bool: True when evaluation generates LR images from HR originals.
+        """
+        return self.paper or self.scale not in (2, 3, 4, 8)
 
 
 @dataclass(frozen=True)
@@ -330,7 +342,11 @@ class Config:
 
     @property
     def name(self) -> str:
-        """Use the same recipe name for runs and the released model."""
+        """Use the same recipe name for runs and the released model.
+
+        Returns:
+            str: Name used in reports and saved runs.
+        """
         return "metasr-rdn"
 
     def build_resume_settings(self) -> dict:

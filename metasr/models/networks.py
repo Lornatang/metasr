@@ -29,20 +29,17 @@ class _ResidualBlock(nn.Module):
         """Build one dense residual branch.
 
         Args:
-            channels: Number of incoming feature channels.
-            growth_channels: Number of channels appended by this branch.
+            channels (int): Number of incoming feature channels.
+            growth_channels (int): Number of channels appended by this branch.
         """
         super().__init__()
-        self.rb = nn.Sequential(
-            nn.Conv2d(channels, growth_channels, (3, 3), (1, 1), (1, 1)),
-            nn.ReLU(True),
-        )
+        self.rb = nn.Sequential(nn.Conv2d(channels, growth_channels, (3, 3), stride=(1, 1), padding=(1, 1)), nn.ReLU(True))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Append the convolution output to the input features.
 
         Args:
-            x: NCHW features from the previous branch.
+            x (torch.Tensor): NCHW features from the previous branch.
 
         Returns:
             torch.Tensor: Channels concatenated along the channel axis.
@@ -57,19 +54,19 @@ class _ResidualDenseBlock(nn.Module):
         """Build dense residual branches and the 1x1 local fusion.
 
         Args:
-            channels: Base feature width.
-            growth_channels: Growth appended by each branch.
-            layers: Number of dense residual branches.
+            channels (int): Base feature width.
+            growth_channels (int): Growth appended by each branch.
+            layers (int): Number of dense residual branches.
         """
         super().__init__()
         self.rdb = nn.Sequential(*(_ResidualBlock(channels + index * growth_channels, growth_channels) for index in range(layers)))
-        self.local_feature_fusion = nn.Conv2d(channels + layers * growth_channels, channels, (1, 1), (1, 1), (0, 0))
+        self.local_feature_fusion = nn.Conv2d(channels + layers * growth_channels, channels, (1, 1), stride=(1, 1), padding=(0, 0))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Fuse concatenated dense features and add the block input.
 
         Args:
-            x: NCHW features with channels channels.
+            x (torch.Tensor): NCHW features with channels channels.
 
         Returns:
             torch.Tensor: Residual dense block output.
@@ -84,92 +81,22 @@ class _PosToWeight(nn.Module):
         """Build the coordinate-to-filter MLP.
 
         Args:
-            in_channels: Number of input feature channels.
-            out_channels: Number of output image channels.
+            in_channels (int): Number of input feature channels.
+            out_channels (int): Number of output image channels.
         """
         super().__init__()
-        self.pos_to_weight = nn.Sequential(
-            nn.Linear(3, 256),
-            nn.ReLU(True),
-            nn.Linear(256, 3 * 3 * in_channels * out_channels),
-        )
+        self.pos_to_weight = nn.Sequential(nn.Linear(3, 256), nn.ReLU(True), nn.Linear(256, 3 * 3 * in_channels * out_channels))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Predict filter weights from scale and coordinate offsets.
 
         Args:
-            x: Tensor of shape (N, 3) holding reciprocal scale and offsets.
+            x (torch.Tensor): Tensor of shape (N, 3) holding reciprocal scale and offsets.
 
         Returns:
             torch.Tensor: Flattened filter weights of shape (N, 27 * in * out).
         """
         return self.pos_to_weight(x)
-
-
-def _axis_offsets(length: int, output: int, scale: float, grid: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-    """Build fractional coordinates and validity masks for one spatial axis.
-
-    Args:
-        length: Low-resolution axis length.
-        output: Low-resolution axis length multiplied by the scale and truncated.
-        scale: Magnification factor.
-        grid: Number of slots per low-resolution pixel, ceil(scale).
-        device: Device on which to allocate the tensors.
-
-    Returns:
-        tuple[torch.Tensor, torch.Tensor]: Offsets and validity masks of shape (length, grid).
-    """
-    coordinates = torch.arange(output, device=device, dtype=torch.float32).mul(1.0 / scale)
-    floors = coordinates.floor()
-    indices = floors.long()
-    fractions = coordinates - floors
-    counts = torch.bincount(indices, minlength=length)
-    first = torch.cat((counts.new_zeros(1), counts.cumsum(0)[:-1]))
-    slots = torch.arange(output, device=device) - first[indices]
-    offsets = torch.ones(length, grid, dtype=torch.float32, device=device)
-    mask = torch.zeros(length, grid, dtype=torch.float32, device=device)
-    offsets[indices, slots] = fractions
-    mask[indices, slots] = 1.0
-    return offsets, mask
-
-
-def weight_prediction_matrix(lr_height: int, lr_width: int, scale: float, device: torch.device | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """Build the Meta-Upscale coordinate matrix and valid output mask.
-
-    This vectorized form preserves the row-major layout of the original
-    implementation: [1, ceil(scale)**2 * H * W, 3] and
-    [ceil(scale) * H, ceil(scale) * W].
-
-    Args:
-        lr_height: Low-resolution height in pixels.
-        lr_width: Low-resolution width in pixels.
-        scale: Isotropic magnification factor of at least one.
-        device: Optional allocation device. Defaults to CPU.
-
-    Returns:
-        tuple[torch.Tensor, torch.Tensor]: Float32 coordinate features and a
-            Boolean mask selecting positions inside the target image.
-
-    Raises:
-        ValueError: If a dimension is not positive or the scale is invalid.
-    """
-    validate_scale(scale)
-    if type(lr_height) is not int or lr_height < 1 or type(lr_width) is not int or lr_width < 1:
-        raise ValueError("Expected positive integer image dimensions")
-    output_height, output_width = int(scale * lr_height), int(scale * lr_width)
-    if output_height < 1 or output_width < 1:
-        raise ValueError("Scale factor produces an empty image")
-    grid = math.ceil(scale)
-    output_device = device or torch.device("cpu")
-    height_offset, height_mask = _axis_offsets(lr_height, output_height, scale, grid, output_device)
-    width_offset, width_mask = _axis_offsets(lr_width, output_width, scale, grid, output_device)
-    rows, columns = lr_height * grid, lr_width * grid
-    height_grid = height_offset.reshape(rows, 1).expand(rows, columns)
-    width_grid = width_offset.reshape(1, columns).expand(rows, columns)
-    mask = height_mask.reshape(rows, 1).expand(rows, columns) + width_mask.reshape(1, columns).expand(rows, columns) == 2
-    scale_column = torch.full((1, rows * columns, 1), 1.0 / scale, dtype=torch.float32, device=output_device)
-    coordinates = torch.stack((height_grid, width_grid), dim=-1).reshape(1, rows * columns, 2)
-    return torch.cat((scale_column, coordinates), dim=2), mask
 
 
 class MetaSRRDN(nn.Module):
@@ -193,12 +120,12 @@ class MetaSRRDN(nn.Module):
         """Register the RDN trunk and the meta-upsampling head.
 
         Args:
-            in_channels: Number of RGB input channels.
-            out_channels: Number of RGB output channels.
-            channels: Width of the shared low-resolution features.
-            growth_channels: Features appended by each dense residual branch.
-            num_rdb: Number of residual dense blocks in the trunk.
-            num_rb: Number of residual blocks inside each dense block.
+            in_channels (int): Number of RGB input channels.
+            out_channels (int): Number of RGB output channels.
+            channels (int): Width of the shared low-resolution features.
+            growth_channels (int): Features appended by each dense residual branch.
+            num_rdb (int): Number of residual dense blocks in the trunk.
+            num_rb (int): Number of residual blocks inside each dense block.
 
         Raises:
             ValueError: If a channel width or block count is not positive.
@@ -236,12 +163,12 @@ class MetaSRRDN(nn.Module):
                 bias = torch.tensor([0.4488, 0.4371, 0.4040]) * 255.0
                 self.sub_mean.bias.copy_(-bias)
                 self.add_mean.bias.copy_(bias)
-        self.conv1 = nn.Conv2d(in_channels, channels, (3, 3), (1, 1), (1, 1))
-        self.conv2 = nn.Conv2d(channels, channels, (3, 3), (1, 1), (1, 1))
+        self.conv1 = nn.Conv2d(in_channels, channels, (3, 3), stride=(1, 1), padding=(1, 1))
+        self.conv2 = nn.Conv2d(channels, channels, (3, 3), stride=(1, 1), padding=(1, 1))
         self.trunk = nn.Sequential(*(_ResidualDenseBlock(channels, growth_channels, num_rb) for _ in range(num_rdb)))
         self.global_feature_fusion = nn.Sequential(
-            nn.Conv2d(num_rdb * channels, channels, (1, 1), (1, 1), (0, 0)),
-            nn.Conv2d(channels, channels, (3, 3), (1, 1), (1, 1)),
+            nn.Conv2d(num_rdb * channels, channels, (1, 1), stride=(1, 1), padding=(0, 0)),
+            nn.Conv2d(channels, channels, (3, 3), stride=(1, 1), padding=(1, 1)),
         )
         self.pos_to_weight = _PosToWeight(channels, out_channels)
 
@@ -249,9 +176,9 @@ class MetaSRRDN(nn.Module):
         """Upsample a batch of RGB images by one isotropic factor.
 
         Args:
-            x: NCHW RGB batch in [0, 1].
-            scale: Finite magnification factor of at least one.
-            clamp: Clip predictions to [0, 1] for inference. Disable for pixel loss.
+            x (torch.Tensor): NCHW RGB batch in [0, 1].
+            scale (float): Finite magnification factor of at least one.
+            clamp (bool): Clip predictions to [0, 1] for inference. Disable for pixel loss.
 
         Returns:
             torch.Tensor: NCHW RGB predictions with each spatial axis equal to
@@ -266,9 +193,9 @@ class MetaSRRDN(nn.Module):
         """Apply the RDN trunk and meta-upsampling projection.
 
         Args:
-            x: NCHW RGB batch in [0, 1].
-            scale: Isotropic magnification factor.
-            clamp: Whether to clip the assembled image.
+            x (torch.Tensor): NCHW RGB batch in [0, 1].
+            scale (float): Isotropic magnification factor.
+            clamp (bool): Whether to clip the assembled image.
 
         Returns:
             torch.Tensor: NCHW RGB predictions.
@@ -309,9 +236,78 @@ class MetaSRRDN(nn.Module):
             prediction = torch.matmul(cols.unsqueeze(2), weights.unsqueeze(0)).squeeze(2)
             prediction = prediction.view(x.size(0), row_end - row_start, grid, width, grid, self.out_channels)
             outputs[:, :, row_start * grid : row_end * grid] = prediction.permute(0, 5, 1, 2, 3, 4).reshape(
-                x.size(0), self.out_channels, (row_end - row_start) * grid, width * grid
+                x.size(0),
+                self.out_channels,
+                (row_end - row_start) * grid,
+                width * grid,
             )
         outputs = self.add_mean(outputs).div_(255.0)
         if clamp:
             outputs = outputs.clamp_(0.0, 1.0)
         return torch.masked_select(outputs, mask).contiguous().view(x.size(0), self.out_channels, output_height, output_width)
+
+
+def _axis_offsets(length: int, output: int, scale: float, grid: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """Build fractional coordinates and validity masks for one spatial axis.
+
+    Args:
+        length (int): Low-resolution axis length.
+        output (int): Low-resolution axis length multiplied by the scale and truncated.
+        scale (float): Magnification factor.
+        grid (int): Number of slots per low-resolution pixel, ceil(scale).
+        device (torch.device): Device on which to allocate the tensors.
+
+    Returns:
+        tuple[torch.Tensor, torch.Tensor]: Offsets and validity masks of shape (length, grid).
+    """
+    coordinates = torch.arange(output, device=device, dtype=torch.float32).mul(1.0 / scale)
+    floors = coordinates.floor()
+    indices = floors.long()
+    fractions = coordinates - floors
+    counts = torch.bincount(indices, minlength=length)
+    first = torch.cat((counts.new_zeros(1), counts.cumsum(0)[:-1]))
+    slots = torch.arange(output, device=device) - first[indices]
+    offsets = torch.ones(length, grid, dtype=torch.float32, device=device)
+    mask = torch.zeros(length, grid, dtype=torch.float32, device=device)
+    offsets[indices, slots] = fractions
+    mask[indices, slots] = 1.0
+    return offsets, mask
+
+
+def weight_prediction_matrix(lr_height: int, lr_width: int, scale: float, device: torch.device | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+    """Build the Meta-Upscale coordinate matrix and valid output mask.
+
+    This vectorized form preserves the row-major layout of the original
+    implementation: [1, ceil(scale)**2 * H * W, 3] and
+    [ceil(scale) * H, ceil(scale) * W].
+
+    Args:
+        lr_height (int): Low-resolution height in pixels.
+        lr_width (int): Low-resolution width in pixels.
+        scale (float): Isotropic magnification factor of at least one.
+        device (torch.device | None): Optional allocation device. Defaults to CPU.
+
+    Returns:
+        tuple[torch.Tensor, torch.Tensor]: Float32 coordinate features and a
+            Boolean mask selecting positions inside the target image.
+
+    Raises:
+        ValueError: If a dimension is not positive or the scale is invalid.
+    """
+    validate_scale(scale)
+    if type(lr_height) is not int or lr_height < 1 or type(lr_width) is not int or lr_width < 1:
+        raise ValueError("Expected positive integer image dimensions")
+    output_height, output_width = int(scale * lr_height), int(scale * lr_width)
+    if output_height < 1 or output_width < 1:
+        raise ValueError("Scale factor produces an empty image")
+    grid = math.ceil(scale)
+    output_device = device or torch.device("cpu")
+    height_offset, height_mask = _axis_offsets(lr_height, output_height, scale, grid=grid, device=output_device)
+    width_offset, width_mask = _axis_offsets(lr_width, output_width, scale, grid=grid, device=output_device)
+    rows, columns = lr_height * grid, lr_width * grid
+    height_grid = height_offset.reshape(rows, 1).expand(rows, columns)
+    width_grid = width_offset.reshape(1, columns).expand(rows, columns)
+    mask = height_mask.reshape(rows, 1).expand(rows, columns) + width_mask.reshape(1, columns).expand(rows, columns) == 2
+    scale_column = torch.full((1, rows * columns, 1), 1.0 / scale, dtype=torch.float32, device=output_device)
+    coordinates = torch.stack((height_grid, width_grid), dim=-1).reshape(1, rows * columns, 2)
+    return torch.cat((scale_column, coordinates), dim=2), mask

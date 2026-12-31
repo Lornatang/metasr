@@ -19,11 +19,12 @@ from pathlib import Path
 import pytest
 import torch
 
+from metasr.config import Config
 from metasr.utils import files
 from metasr.utils.checkpoint import TrainingProgress, initialize_model, load_model, save_weights
 
 
-def test_interrupted_checkpoint_preserves_last(tmp_path, monkeypatch, sample_config):
+def test_interrupted_checkpoint_preserves_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_config: Config) -> None:
     """Fail during the background last.pt write, then recover the original experiment.
 
     Args:
@@ -39,7 +40,7 @@ def test_interrupted_checkpoint_preserves_last(tmp_path, monkeypatch, sample_con
     cfg = replace(sample_config, train=replace(sample_config.train, epochs=2))
     original = torch.save
 
-    def interrupt(state, target):
+    def interrupt(state: dict, target: Path) -> None:
         """Simulate an interrupted checkpoint serialization.
 
         Args:
@@ -64,7 +65,7 @@ def test_interrupted_checkpoint_preserves_last(tmp_path, monkeypatch, sample_con
     assert (run / "best.pt").read_bytes() == (run / "best_psnr.pt").read_bytes()
 
 
-def test_download_rejects_corruption(tmp_path, monkeypatch):
+def test_download_rejects_corruption(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep existing files and never publish an incomplete download.
 
     Args:
@@ -84,7 +85,7 @@ def test_download_rejects_corruption(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("payload", [{"weight": torch.zeros(1)}, {"state_dict": {}}, {"kind": "unknown", "state_dict": {}}])
-def test_rejects_incompatible_archives(tmp_path, payload):
+def test_rejects_incompatible_archives(tmp_path: Path, payload: dict) -> None:
     """Only explicitly versioned exports and training snapshots are accepted.
 
     Args:
@@ -97,13 +98,13 @@ def test_rejects_incompatible_archives(tmp_path, payload):
         load_model(path, torch.device("cpu"))
 
 
-def test_download_model_name_and_reuse(tmp_path, monkeypatch, capsys):
+def test_download_model_name_and_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """Use the recipe name for the CLI while caching the checksum-pinned file.
 
     Args:
         tmp_path (Path): Temporary directory for this experiment.
         monkeypatch (pytest.MonkeyPatch): Scope patches and restore the original behavior after the test.
-        capsys (pytest.CaptureFixture): Captured CLI output and diagnostics.
+        capsys (pytest.CaptureFixture[str]): Captured CLI output and diagnostics.
     """
     from metasr.cli import main
 
@@ -111,7 +112,7 @@ def test_download_model_name_and_reuse(tmp_path, monkeypatch, capsys):
     payload = b"model"
     monkeypatch.setattr(files, "SHA256", hashlib.sha256(payload).hexdigest())
 
-    def fetch(url, *, timeout):
+    def fetch(url: str, *, timeout: int) -> io.BytesIO:
         """Require the model asset from this project's versioned release.
 
         Args:
@@ -135,7 +136,7 @@ def test_download_model_name_and_reuse(tmp_path, monkeypatch, capsys):
         files.download_weights("unknown")
 
 
-def test_initialization_export(tmp_path, sample_config):
+def test_initialization_export(tmp_path: Path, sample_config: Config) -> None:
     """Check standalone strict weights and matching architecture before training.
 
     Args:
@@ -154,7 +155,7 @@ def test_initialization_export(tmp_path, sample_config):
         initialize_model(replace(cfg, num_rb=2), None)
 
 
-def test_best_selection():
+def test_best_selection() -> None:
     """Maximize PSNR and SSIM independently and keep earlier weights on ties."""
     state = TrainingProgress()
     assert state.finish_epoch(20, 0.9) == ["psnr", "ssim"]

@@ -47,16 +47,21 @@ def _build_gaussian_kernel(device: torch.device) -> torch.Tensor:
 
 
 def compute_psnr_ssim(
-    sr: torch.Tensor, gt: torch.Tensor, border: tuple[int, int], y_only: bool = True, *, paper: bool = False
+    sr: torch.Tensor,
+    gt: torch.Tensor,
+    border: tuple[int, int],
+    y_only: bool = True,
+    *,
+    paper: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Shave horizontal and vertical borders independently, then score per image.
 
     Args:
-        sr: FP32 NCHW outputs in [0, 1].
-        gt: Matching HR reference tensors.
-        border: Number of pixels removed from each side in width, height order.
-        y_only: Use luminance instead of RGB.
-        paper: Quantize predictions and use the reference code's luma coefficients.
+        sr (torch.Tensor): FP32 NCHW outputs in [0, 1].
+        gt (torch.Tensor): Matching HR reference tensors.
+        border (tuple[int, int]): Number of pixels removed from each side in width, height order.
+        y_only (bool): Use luminance instead of RGB.
+        paper (bool): Quantize predictions and use the reference code's luma coefficients.
 
     Returns:
         tuple[torch.Tensor, torch.Tensor]: Per-image PSNR and SSIM vectors.

@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ==============================================================================
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -19,7 +21,7 @@ import torch
 from metasr.utils.image import bgr_to_tensor, save_image, tensor_to_bgr
 
 
-def test_bgr_file_and_array_round_trip(tmp_path):
+def test_bgr_file_and_array_round_trip(tmp_path: Path) -> None:
     """Keep RGB model inputs and OpenCV BGR outputs consistent.
 
     Args:
@@ -35,7 +37,7 @@ def test_bgr_file_and_array_round_trip(tmp_path):
 
 
 @pytest.mark.parametrize("image", [np.zeros((5, 7), np.uint8), np.zeros((5, 7, 3), np.float32)])
-def test_reject_invalid_bgr_arrays(image):
+def test_reject_invalid_bgr_arrays(image: np.ndarray) -> None:
     """Reject grayscale and floating point inputs before inference.
 
     Args:
@@ -45,7 +47,7 @@ def test_reject_invalid_bgr_arrays(image):
         bgr_to_tensor(image)
 
 
-def test_fractional_pair_crop_and_antialiasing():
+def test_fractional_pair_crop_and_antialiasing() -> None:
     """Crop each dimension on the reference lattice and keep even LR sides."""
     from metasr.utils.image import benchmark_pair, bicubic_downsample
 
@@ -59,7 +61,7 @@ def test_fractional_pair_crop_and_antialiasing():
     assert bicubic_downsample(torch.ones(2, 3, 51, 83), 20, 31).eq(1).all()
 
 
-def test_bicubic_matches_integer_kernel():
+def test_bicubic_matches_integer_kernel() -> None:
     """Check the cubic weights and reflected boundaries on a fixed impulse."""
     from metasr.utils.image import bicubic_downsample
 

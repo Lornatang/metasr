@@ -30,7 +30,7 @@ from metasr.models.networks import MetaSRRDN, weight_prediction_matrix
         ((5, 6), 1.0, (5, 6)),
     ],
 )
-def test_model_scales_and_gradients(shape, scale, expected):
+def test_model_scales_and_gradients(shape: tuple[int, int], scale: float, expected: tuple[int, int]) -> None:
     """Match the published truncation rule with finite gradients.
 
     Args:
@@ -49,7 +49,7 @@ def test_model_scales_and_gradients(shape, scale, expected):
     assert all(p.grad.isfinite().all() for p in model.parameters())
 
 
-def test_model_exports_mean_shift_and_network_parameters():
+def test_model_exports_mean_shift_and_network_parameters() -> None:
     """Expose the learned color shifts and MetaSR_RDN state namespaces."""
     model = MetaSRRDN(channels=8, growth_channels=4, num_rdb=1, num_rb=1)
     keys = model.state_dict()
@@ -67,7 +67,7 @@ def test_model_exports_mean_shift_and_network_parameters():
         assert name in keys
 
 
-def test_model_initializes_mean_shift_layers():
+def test_model_initializes_mean_shift_layers() -> None:
     """Start color normalization from the fixed RGB mean shift."""
     model = MetaSRRDN()
     identity = torch.eye(3).view(3, 3, 1, 1)
@@ -78,8 +78,12 @@ def test_model_initializes_mean_shift_layers():
     torch.testing.assert_close(model.add_mean.bias, bias, rtol=0, atol=0)
 
 
-def test_chunked_meta_upscale_matches_single_chunk(monkeypatch):
-    """Split row blocks without changing batched predictions."""
+def test_chunked_meta_upscale_matches_single_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Split row blocks without changing batched predictions.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Pytest fixture for replacing dependencies.
+    """
     torch.manual_seed(7)
     model = MetaSRRDN(channels=8, growth_channels=4, num_rdb=1, num_rb=1).eval()
     x = torch.rand(2, 3, 9, 11)
@@ -92,7 +96,7 @@ def test_chunked_meta_upscale_matches_single_chunk(monkeypatch):
 
 
 @pytest.mark.parametrize("height,width,scale", [(6, 8, 1.5), (7, 9, 2.5), (8, 10, 4.0), (5, 6, 1.1)])
-def test_position_matrix_has_exact_output_count(height, width, scale):
+def test_position_matrix_has_exact_output_count(height: int, width: int, scale: float) -> None:
     """Select exactly int(scale * length) positions on both axes.
 
     Args:
@@ -107,7 +111,7 @@ def test_position_matrix_has_exact_output_count(height, width, scale):
 
 
 @pytest.mark.parametrize("scale", [0, -1, float("nan"), float("inf"), 0.5])
-def test_invalid_scale_rejected(scale):
+def test_invalid_scale_rejected(scale: float) -> None:
     """Reject nonpositive, nonfinite and shrinking factors before upsampling.
 
     Args:

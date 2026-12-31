@@ -19,42 +19,128 @@ from pathlib import Path
 from .utils.files import MODEL_NAME, WEIGHTS, download_weights
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Parse commands without importing PyTorch or TensorBoard for help.
+def get_opts(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments.
 
     Args:
-        argv (list[str] | None, optional): Command arguments without the executable. Defaults to the process arguments.
+        argv (list[str] | None): Arguments without the executable name. Defaults to the process arguments.
+
+    Returns:
+        argparse.Namespace: Parsed command and its options.
     """
     parser = argparse.ArgumentParser(prog="metasr", description="Arbitrary-scale image super-resolution with MetaSR in PyTorch")
     commands = parser.add_subparsers(dest="task", required=True)
     download = commands.add_parser("download", help="Download and verify pretrained models")
-    download.add_argument("model", choices=[MODEL_NAME, "all"], help="Pretrained model name")
+    download.add_argument(
+        "model",
+        choices=[MODEL_NAME, "all"],
+        help="Pretrained model name",
+    )
     training = commands.add_parser("train", help="Train or resume a model")
     evaluation = commands.add_parser("evaluate", help="Score paired LR and GT images")
     prediction = commands.add_parser("predict", help="Upscale a file or image directory")
     for command in (training, evaluation, prediction):
-        command.add_argument("--device", default="auto", help="auto, cpu or a CUDA device such as cuda:0")
+        command.add_argument(
+            "--device",
+            default="auto",
+            help="Device such as cpu or cuda:0. Defaults to auto.",
+        )
     for command in (training, evaluation):
-        command.add_argument("--config", type=Path, default=Path("metasr-rdn"), help="Built-in recipe name or YAML path")
-    training.add_argument("--output", type=Path, default=Path("results/train"), help="Root for new run directories")
-    start = training.add_mutually_exclusive_group()
-    start.add_argument("--resume", type=Path, help="Continue a run from last.pt")
-    start.add_argument("--initial-weights", type=Path, help="Start a new run from pretrained weights")
-    for command in (evaluation, prediction):
-        command.add_argument("--weights", type=Path, default=WEIGHTS, help="Model weights (default: metasr-rdn.pt)")
-    evaluation.add_argument("--datasets", nargs="+", help="Benchmark names, Hub IDs or local Parquet snapshots")
-    evaluation.add_argument("--scale", type=float, help="Isotropic magnification factor (default: recipe value)")
-    evaluation.add_argument(
-        "--paper", action="store_true", default=None, help="Generate aligned pairs and quantize predictions for integer scales too"
+        command.add_argument(
+            "--config",
+            default=Path("metasr-rdn"),
+            type=Path,
+            help="Built-in recipe name or YAML path. Defaults to metasr-rdn.",
+        )
+    training.add_argument(
+        "--output",
+        default=Path("results/train"),
+        type=Path,
+        help="Root for new run directories. Defaults to results/train.",
     )
-    evaluation.add_argument("--output", type=Path, help="Save the predictions used for evaluation")
-    prediction.add_argument("--scale", type=float, default=4.0, help="Isotropic magnification factor")
-    prediction.add_argument("--input", type=Path, required=True, help="Source file or directory")
-    prediction.add_argument("--output", type=Path, required=True, help="Destination file or directory")
-    prediction.add_argument("--batch-size", type=int, default=1, help="Maximum folder batch size")
-    prediction.add_argument("--tile-size", type=int, help="LR tile size")
-    prediction.add_argument("--tile-overlap", type=int, help="LR context per edge (default: 32)")
-    args = parser.parse_args(argv)
+    start = training.add_mutually_exclusive_group()
+    start.add_argument(
+        "--resume",
+        type=Path,
+        help="Continue training from last.pt. Defaults to a new run.",
+    )
+    start.add_argument(
+        "--initial-weights",
+        type=Path,
+        help="Initialize a new run from a weight file. Defaults to the recipe setting.",
+    )
+    for command in (evaluation, prediction):
+        command.add_argument(
+            "--weights",
+            default=WEIGHTS,
+            type=Path,
+            help="Model weights (default: metasr-rdn.pt)",
+        )
+    evaluation.add_argument(
+        "--datasets",
+        nargs="+",
+        help="Benchmark names, Hub IDs or local Parquet snapshots. Defaults to all configured benchmarks.",
+    )
+    evaluation.add_argument(
+        "--scale",
+        type=float,
+        help="Isotropic magnification factor (default: recipe value)",
+    )
+    evaluation.add_argument(
+        "--paper",
+        action="store_true",
+        default=None,
+        help="Generate aligned pairs and quantize predictions. Defaults to the recipe setting.",
+    )
+    evaluation.add_argument(
+        "--output",
+        type=Path,
+        help="Save reconstructed images in this directory. Defaults to scoring only.",
+    )
+    prediction.add_argument(
+        "--scale",
+        default=4.0,
+        type=float,
+        help="Isotropic magnification factor. Defaults to 4.0.",
+    )
+    prediction.add_argument(
+        "--input",
+        type=Path,
+        required=True,
+        help="Source file or directory",
+    )
+    prediction.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Destination file or directory",
+    )
+    prediction.add_argument(
+        "--batch-size",
+        default=1,
+        type=int,
+        help="Maximum folder batch size. Defaults to 1.",
+    )
+    prediction.add_argument(
+        "--tile-size",
+        type=int,
+        help="Tile side in input pixels. Defaults to full-image inference.",
+    )
+    prediction.add_argument(
+        "--tile-overlap",
+        type=int,
+        help="LR context per edge (default: 32)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Run the selected command.
+
+    Args:
+        argv (list[str] | None): Arguments without the executable name. Defaults to the process arguments.
+    """
+    args = get_opts(argv)
     if args.task == "download":
         for model in (MODEL_NAME,) if args.model == "all" else (args.model,):
             print(download_weights(model))

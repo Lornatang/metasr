@@ -20,7 +20,7 @@ from metasr.metrics.quality import compute_psnr_ssim
 
 
 @pytest.mark.parametrize("y_only", [True, False])
-def test_metrics_crop_and_color(y_only):
+def test_metrics_crop_and_color(y_only: bool) -> None:
     """Check border exclusion and the original BT.601 coefficients.
 
     Args:
@@ -30,20 +30,20 @@ def test_metrics_crop_and_color(y_only):
     sr = gt.clone()
     sr[0, :, :2] = 1
     sr[1, 0] = 1
-    psnr, ssim = compute_psnr_ssim(sr, gt, (2, 2), y_only)
+    psnr, ssim = compute_psnr_ssim(sr, gt, (2, 2), y_only=y_only)
     mse = 65.481**2 if y_only else 255**2 / 3
     assert psnr.tolist() == pytest.approx([10 * math.log10(255**2 / (1e-8 + value)) for value in (0, mse)])
     assert ssim[0] == 1 and ssim[1] < 1
 
 
-def test_metrics_validate_window():
+def test_metrics_validate_window() -> None:
     """Reject images smaller than the SSIM window after shaving."""
     image = torch.zeros(1, 3, 14, 15)
     with pytest.raises(ValueError, match="SSIM"):
         compute_psnr_ssim(image, image, (2, 2))
 
 
-def test_asymmetric_border():
+def test_asymmetric_border() -> None:
     """Crop ceil(width) columns and ceil(height) rows independently."""
     gt = torch.zeros(1, 3, 21, 23)
     sr = gt.clone()
@@ -53,7 +53,7 @@ def test_asymmetric_border():
     assert compute_psnr_ssim(sr, gt, (2, 4))[0].item() < 30
 
 
-def test_paper_rounding_and_luma():
+def test_paper_rounding_and_luma() -> None:
     """Check integer quantization before computing PSNR in the reference luma space."""
     gt = torch.zeros(1, 3, 24, 24)
     sr = gt.clone()
