@@ -175,7 +175,7 @@ def weight_prediction_matrix(lr_height: int, lr_width: int, scale: float, device
 class MetaSRRDN(nn.Module):
     """Reconstruct RGB images at an arbitrary isotropic scale with MetaSR_RDN.
 
-    The state-dict namespaces match the published MetaSR_RDN checkpoint.
+    The learned color transforms and upsampling filters are included in exported weights.
 
     Attributes:
         architecture (dict[str, int]): Network dimensions saved with exported weights.

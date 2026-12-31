@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [default_recipe, official_weights, bundled_example]
+        check: [default_recipe, release_weights, bundled_example]
     env:
       OMP_NUM_THREADS: "4"
       METASR_RELEASE_TESTS: "1"

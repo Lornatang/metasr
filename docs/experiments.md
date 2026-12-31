@@ -84,7 +84,7 @@ per epoch and 200 epochs. `optimizer.milestones` and `gamma` are available for o
 metasr train --config metasr-rdn
 ```
 
-The official author's MetaSR_RDN weights, released as `metasr-rdn.pt`, can initialize a new run with `--initial-weights`.
+The released MetaSR_RDN weights, `metasr-rdn.pt`, can initialize a new run with `--initial-weights`.
 Use `model.initial_weights: null` for random initialization.
 
 ### Training performance
@@ -167,7 +167,7 @@ The evaluator uses full-image FP32 inference. Use `--datasets Set5` to select a 
 `--output` writes one directory per benchmark. The predictor's CUDA autocast, aligned tiling and batch mode
 are separate deployment options.
 
-Measured results for the v1.0.1 official weights are listed in the [README benchmark table](../README.md#benchmark-results).
+Measured results for the v1.0.0 MetaSR_RDN weights are listed in the [README benchmark table](../README.md#benchmark-results).
 
 - For isotropic scales 2, 3 and 4, stored bicubic pairs are used by default. Predictions stay in floating point.
   The luminance coefficients are 65.481, 128.553 and 24.966 with a 16-level offset on the 8-bit scale.

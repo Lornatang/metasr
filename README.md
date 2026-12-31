@@ -42,22 +42,20 @@ Prediction uses mixed FP16 precision on CUDA and FP32 on CPU. Select a device wi
 
 ## Model weights
 
-[Release v1.0.1][release] includes [MetaSR_RDN weights][weights] and a [SHA-256 manifest][checksums].
+[Release v1.0.0][release] includes [MetaSR_RDN weights][weights] and a [SHA-256 manifest][checksums].
 `metasr download metasr-rdn` saves `metasr-rdn.pt` under `results/pretrained_models/` and verifies it
 against the [manifest packaged with the code](metasr/SHA256SUMS). Verified downloads are reused;
 a corrupted download or cached file stops before deserialization.
 
 The released `metasr-rdn.pt` uses the same standalone `kind=metasr.model.v1` format as this
-project's training exports, with explicit architecture and parameters. Its parameters come from
-the official author's [MetaSR_RDN `model_1000.pt`][official] and are converted without changing
-inference outputs, including the learned color-shift layers.
+project's training exports, with explicit architecture and parameters, including the learned
+color-shift layers. The weights can initialize a new training run with
+`--initial-weights results/pretrained_models/metasr-rdn.pt`.
 Training exports `model.pt`, `best.pt`, `best_psnr.pt` and `best_ssim.pt` in that same format.
 
 | Network | Scales | Model name | Weights |
 | --- | --- | --- | --- |
 | MetaSR_RDN | 1.1–4.0 training range; any factor of at least one is accepted | `metasr-rdn` | [`metasr-rdn.pt`][weights] |
-
-Release v1.0.1 replaces the earlier v1.0.0 weights with the official author's checkpoint.
 
 ## Datasets
 
@@ -93,7 +91,7 @@ benchmark equal weight. See the [evaluation protocol](docs/experiments.md#evalua
 
 ### Benchmark results
 
-**Measured results.** These scores use the [v1.0.1 MetaSR_RDN weights][release] and full-image FP32
+**Measured results.** These scores use the [v1.0.0 MetaSR_RDN weights][release] and full-image FP32
 inference. Integer scales 2×, 3× and 4× use stored bicubic pairs; the evaluator crops `scale` pixels
 from each edge before scoring BT.601 luminance and leaves predictions in floating point.
 Each cell shows **PSNR (dB) / SSIM**. Higher is better for both metrics. Each dataset mean is the
@@ -185,7 +183,6 @@ if __name__ == "__main__":
 The project is distributed under the [Apache License 2.0](LICENSE).
 
 [paper]: https://arxiv.org/abs/1903.00875
-[release]: https://github.com/Lornatang/metasr/releases/tag/v1.0.1
-[weights]: https://github.com/Lornatang/metasr/releases/download/v1.0.1/metasr-rdn.pt
-[checksums]: https://github.com/Lornatang/metasr/releases/download/v1.0.1/SHA256SUMS
-[official]: https://github.com/XuecaiHu/Meta-SR-Pytorch
+[release]: https://github.com/Lornatang/metasr/releases/tag/v1.0.0
+[weights]: https://github.com/Lornatang/metasr/releases/download/v1.0.0/metasr-rdn.pt
+[checksums]: https://github.com/Lornatang/metasr/releases/download/v1.0.0/SHA256SUMS

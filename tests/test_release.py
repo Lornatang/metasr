@@ -12,6 +12,7 @@
 # limitations under the License.
 # ==============================================================================
 import os
+from dataclasses import replace
 from importlib.resources import files
 from pathlib import Path
 from urllib.request import urlopen
@@ -22,7 +23,7 @@ import pytest
 import torch
 
 from metasr import Predictor, load_config
-from metasr.utils.checkpoint import load_model
+from metasr.utils.checkpoint import initialize_model, load_model
 from metasr.utils.files import RELEASE_URL, download_weights
 
 pytestmark = pytest.mark.skipif(os.getenv("METASR_RELEASE_TESTS") != "1", reason="Set METASR_RELEASE_TESTS=1 to fetch pretrained weights")
@@ -34,7 +35,7 @@ def test_release_manifest_matches_package():
         assert response.read() == files("metasr").joinpath("SHA256SUMS").read_bytes()
 
 
-def test_official_weights_match_reference():
+def test_release_weights_match_reference():
     """Check state-dict count and numerical outputs from the released checkpoint."""
     path = download_weights("metasr-rdn")
     assert torch.load(path, map_location="cpu", weights_only=True)["kind"] == "metasr.model.v1"
@@ -56,8 +57,18 @@ def test_official_weights_match_reference():
         assert y.mean().item() == pytest.approx(mean, abs=1e-6)
 
 
+def test_release_weights_initialize_training():
+    """Use the released weights as a valid starting point for new training runs."""
+    path = download_weights("metasr-rdn")
+    config = load_config()
+    model = initialize_model(replace(config.model, initial_weights=str(path)), None)
+    reference = load_model(path, torch.device("cpu"))
+    assert model.training and all(parameter.requires_grad for parameter in model.parameters())
+    torch.testing.assert_close(model.state_dict(), reference.state_dict(), rtol=0, atol=0)
+
+
 def test_bundled_example():
-    """Reproduce the bundled comic output with the official weights."""
+    """Reproduce the bundled comic output with the released weights."""
     predictor = Predictor(download_weights("metasr-rdn"), device="cpu", scale=4.0)
     actual = predictor(Path("assets", "comic_lr.png"))
     expected = cv2.imread(str(Path("assets", "comic_sr.png")))

@@ -67,8 +67,8 @@ def test_model_exports_mean_shift_and_network_parameters():
         assert name in keys
 
 
-def test_model_initializes_official_mean_shift_layers():
-    """Start color normalization from the paper's fixed RGB mean shift."""
+def test_model_initializes_mean_shift_layers():
+    """Start color normalization from the fixed RGB mean shift."""
     model = MetaSRRDN()
     identity = torch.eye(3).view(3, 3, 1, 1)
     bias = torch.tensor([0.4488, 0.4371, 0.4040]) * 255.0
